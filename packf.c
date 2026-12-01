@@ -69,16 +69,52 @@
 
 /* Copy n (<= 8) bytes with the byte order reversed. Works on raw bytes, so
  * a swapped float/double never exists as a floating-point value, and dst
- * may be unaligned or equal to src. */
+ * may be unaligned or equal to src. Sizes 2, 4 and 8 are written as shifts
+ * on an integer, which compilers turn into a single bswap; a byte-by-byte
+ * loop through a temporary is not recognized and is about 2x slower. */
 static inline void copy_rev(void *dst, void const *src, size_t n)
 {
-    unsigned char tmp[8];
-    unsigned char const *s = src;
-    size_t i;
+    switch (n)
+    {
+        case 2:
+        {
+            uint16_t v;
+            memcpy(&v, src, 2);
+            v = (uint16_t)(v >> 8 | v << 8);
+            memcpy(dst, &v, 2);
+            break;
+        }
+        case 4:
+        {
+            uint32_t v;
+            memcpy(&v, src, 4);
+            v = (v >> 24) | ((v >> 8) & 0xFF00u) | ((v << 8) & 0xFF0000u) | (v << 24);
+            memcpy(dst, &v, 4);
+            break;
+        }
+        case 8:
+        {
+            uint64_t v;
+            memcpy(&v, src, 8);
+            v = ((v >> 56) & 0xFFull)       | ((v >> 40) & 0xFF00ull) |
+                ((v >> 24) & 0xFF0000ull)   | ((v >> 8)  & 0xFF000000ull) |
+                ((v << 8)  & 0xFF00000000ull)     | ((v << 24) & 0xFF0000000000ull) |
+                ((v << 40) & 0xFF000000000000ull) | (v << 56);
+            memcpy(dst, &v, 8);
+            break;
+        }
+        default:
+        {
+            unsigned char tmp[8];
+            unsigned char const *s = src;
+            size_t i;
 
-    for (i = 0; i < n; ++i)
-        tmp[i] = s[n - 1 - i];
-    memcpy(dst, tmp, n);
+            for (i = 0; i < n; ++i)
+                tmp[i] = s[n - 1 - i];
+            memcpy(dst, tmp, n);
+            break;
+        }
+    }
 }
 
 /* Size in bytes of the LV length prefix selected by c, or 0 if c is not
