@@ -22,6 +22,7 @@ A lightweight binary serialization library for C/C++ that converts data structur
 - [API Reference](#api-reference)
 - [Usage Examples](#usage-examples)
 - [Building](#building)
+- [Performance](#performance)
 
 ---
 
@@ -498,3 +499,34 @@ gcc -o test test.c packf.c
 ```
 
 > **Note:** packf uses `<endian.h>` to detect the host byte order, which is available on Linux. On other platforms you may need to provide an equivalent header.
+
+## Performance
+
+`bench/` holds a benchmark that times pack and unpack separately for a few
+typical workloads, against hand-written code doing the same work and,
+optionally, against JSON (cJSON and yyjson) encoding the same message.
+
+```sh
+make -C bench && ./bench/bench
+# with the JSON baselines:
+make -C bench json CJSON=/path/to/cJSON YYJSON=/path/to/yyjson/src && ./bench/bench
+```
+
+Representative numbers (2-vCPU Xeon @ 2.3 GHz, gcc 13 `-O2`; nanoseconds per
+call, lower is better). `msg` is a 384-byte message: a nested LV array of
+4 structs with strings, plus 64 dwords.
+
+| case | wire bytes | pack | unpack |
+|------|-----------:|-----:|-------:|
+| `msg`, packf (big endian)       | 384 |  ~300 |  ~260 |
+| `msg`, hand-written             | 384 |  ~320 |  ~190 |
+| `msg`, yyjson                   | 976 |  ~860 | ~1000 |
+| `msg`, cJSON                    | 976 | ~8400 | ~7800 |
+| `256d`, big endian              | 1024 | ~110 |  ~110 |
+| `256d`, little endian (LE host) | 1024 |  ~20 |   ~20 |
+| `[d d d d w w c c D D]`         |  38  |  ~70 |   ~65 |
+
+Interpreting the format costs a few nanoseconds per field, so small structs
+of scalars are where packf is furthest from hand-written code; with arrays
+and strings that cost is amortized. Arrays whose wire byte order matches the
+host are a plain `memcpy`.
